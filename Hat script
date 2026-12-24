@@ -1,0 +1,175 @@
+local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+local player = Players.LocalPlayer
+local RESPAWN_DELAY = 0.85
+local referenceHats = {}
+local isRecording = false
+
+local function getCurrentHats(character)
+    local hats = {}
+    if not character or not character.Parent then
+        return hats
+    end
+    for _, v in pairs(character:GetChildren()) do
+        if v:IsA("Accessory") then
+            local handle = v:FindFirstChild("Handle")
+            local hasMesh = false
+            if handle then
+                hasMesh = handle:FindFirstChildOfClass("SpecialMesh") ~= nil
+            end
+            hats[v.Name] = hasMesh
+        end
+    end
+    return hats
+end
+
+local function hatsMatch(a, b)
+    local countA, countB = 0, 0
+    for _ in pairs(a) do countA = countA + 1 end
+    for _ in pairs(b) do countB = countB + 1 end
+    if countA ~= countB then return false end
+    if countA == 0 then return false end
+    for name, hasMesh in pairs(a) do
+        if b[name] ~= hasMesh then return false end
+    end
+    return true
+end
+
+local function removeHatMeshes(character)
+    if not character or not character.Parent then return end
+    local removed = 0
+    for _, v in pairs(character:GetChildren()) do
+        if v:IsA("Accessory") then
+            local handle = v:FindFirstChild("Handle")
+            if handle then
+                local mesh = handle:FindFirstChildOfClass("SpecialMesh")
+                if mesh then
+                    mesh:Destroy()
+                    removed = removed + 1
+                end
+            end
+        end
+    end
+    return removed
+end
+
+local function recordReference(character)
+    task.wait(5)
+    if not character or not character.Parent then return end
+    referenceHats = getCurrentHats(character)
+    isRecording = true
+    print("[HatRecorder] hats are remembered, hats:", #character:GetChildren())
+end
+
+local function waitForMatchAndRemove(character)
+    if not character or not character.Parent then return end
+
+    while not isRecording do
+        task.wait(0.2)
+    end
+
+    local humanoid = character:WaitForChild("Humanoid", 10)
+    if not humanoid then return end
+
+    print("[HatRecorder] waiting for a match...")
+
+    while character.Parent do
+        local current = getCurrentHats(character)
+        if hatsMatch(current, referenceHats) then
+            print("[HatRecorder] the hats are the same!")
+            break
+        end
+        task.wait(0.5)
+    end
+
+    if not character or not character.Parent then return end
+
+    print("[HatRecorder] Таймер запущен:", RESPAWN_DELAY)
+    task.wait(RESPAWN_DELAY)
+
+    if not character or not character.Parent then return end
+
+    local removed = removeHatMeshes(character)
+    print("[HatRecorder] deleted mesh:", removed)
+end
+
+local function notify(title, text, duration)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = title,
+            Text = text or "",
+            Duration = duration or 2,
+        })
+    end)
+end
+
+local function createButton()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "HatRecorderGui"
+    screenGui.ResetOnSpawn = false
+    screenGui.Parent = player:WaitForChild("PlayerGui")
+
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(0, 160, 0, 50)
+    button.Position = UDim2.new(0, 20, 0, 20)
+    button.Text = "Rewrite"
+    button.Font = Enum.Font.SourceSansBold
+    button.TextSize = 20
+    button.TextColor3 = Color3.fromRGB(255, 255, 255)
+    button.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    button.Parent = screenGui
+
+    local clickCount = 0
+    local lastClickTime = 0
+
+    button.MouseButton1Click:Connect(function()
+        local now = tick()
+        if now - lastClickTime < 0.6 then
+            clickCount = clickCount + 1
+        else
+            clickCount = 1
+        end
+        lastClickTime = now
+
+        if clickCount >= 2 then
+            clickCount = 0
+            if player.Character then
+                task.spawn(function()
+                    recordReference(player.Character)
+                    notify("Hat rewrited", "", 2)
+                end)
+            end
+        end
+    end)
+end
+
+pcall(function()
+    StarterGui:SetCore("SendNotification", {
+        Title = "",
+        Text = "",
+        Duration = 0.1,
+    })
+end)
+
+createButton()
+
+-- Обработка текущего персонажа
+if player.Character then
+    task.spawn(function()
+        recordReference(player.Character)
+    end)
+    task.spawn(function()
+        waitForMatchAndRemove(player.Character)
+    end)
+end
+
+player.CharacterAdded:Connect(function(character)
+    task.spawn(function()
+        if isRecording then
+            waitForMatchAndRemove(character)
+        else
+            recordReference(character)
+            waitForMatchAndRemove(character)
+        end
+    end)
+end)
