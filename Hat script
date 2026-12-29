@@ -1,9 +1,21 @@
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
-local RESPAWN_DELAY = 0.85
+
+local DELAY_PRESETS = {0.395, 1.2}
+local delayIndex = 1
+local customDelay = nil
+
 local referenceHats = {}
 local isRecording = false
+local selectedHats = {}
+
+local function getCurrentDelay()
+    if customDelay then
+        return customDelay
+    end
+    return DELAY_PRESETS[delayIndex]
+end
 
 local function getCurrentHats(character)
     local hats = {}
@@ -36,16 +48,22 @@ local function hatsMatch(a, b)
 end
 
 local function removeHatMeshes(character)
-    if not character or not character.Parent then return end
+    if not character or not character.Parent then return 0 end
     local removed = 0
     for _, v in pairs(character:GetChildren()) do
         if v:IsA("Accessory") then
-            local handle = v:FindFirstChild("Handle")
-            if handle then
-                local mesh = handle:FindFirstChildOfClass("SpecialMesh")
-                if mesh then
-                    mesh:Destroy()
-                    removed = removed + 1
+            local allowed = selectedHats[v.Name]
+            if allowed == nil then
+                allowed = true
+            end
+            if allowed then
+                local handle = v:FindFirstChild("Handle")
+                if handle then
+                    local mesh = handle:FindFirstChildOfClass("SpecialMesh")
+                    if mesh then
+                        mesh:Destroy()
+                        removed = removed + 1
+                    end
                 end
             end
         end
@@ -58,7 +76,7 @@ local function recordReference(character)
     if not character or not character.Parent then return end
     referenceHats = getCurrentHats(character)
     isRecording = true
-    print("[HatRecorder] hats are remembered, hats:", #character:GetChildren())
+    print("[HatRecorder] hats are remembered, count:", #character:GetChildren())
 end
 
 local function waitForMatchAndRemove(character)
@@ -84,8 +102,9 @@ local function waitForMatchAndRemove(character)
 
     if not character or not character.Parent then return end
 
-    print("[HatRecorder] Таймер запущен:", RESPAWN_DELAY)
-    task.wait(RESPAWN_DELAY)
+    local currentDelay = getCurrentDelay()
+    print("[HatRecorder] Timer started:", currentDelay)
+    task.wait(currentDelay)
 
     if not character or not character.Parent then return end
 
@@ -103,45 +122,300 @@ local function notify(title, text, duration)
     end)
 end
 
-local function createButton()
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "HatRecorderGui"
-    screenGui.ResetOnSpawn = false
-    screenGui.Parent = player:WaitForChild("PlayerGui")
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "HatRecorderGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
 
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.new(0, 160, 0, 50)
-    button.Position = UDim2.new(0, 20, 0, 20)
-    button.Text = "Rewrite"
-    button.Font = Enum.Font.SourceSansBold
-    button.TextSize = 20
-    button.TextColor3 = Color3.fromRGB(255, 255, 255)
-    button.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-    button.Parent = screenGui
+local BUTTON_COLOR = Color3.fromRGB(40, 40, 40)
+local MENU_BG = Color3.fromRGB(30, 30, 30)
+local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
 
-    local clickCount = 0
-    local lastClickTime = 0
+local menuButton = Instance.new("TextButton")
+menuButton.Size = UDim2.new(0, 120, 0, 36)
+menuButton.Position = UDim2.new(0, 20, 0, 20)
+menuButton.Text = "Menu"
+menuButton.Font = Enum.Font.SourceSansBold
+menuButton.TextSize = 16
+menuButton.TextColor3 = TEXT_COLOR
+menuButton.BackgroundColor3 = BUTTON_COLOR
+menuButton.Parent = screenGui
 
-    button.MouseButton1Click:Connect(function()
-        local now = tick()
-        if now - lastClickTime < 0.6 then
-            clickCount = clickCount + 1
-        else
-            clickCount = 1
-        end
-        lastClickTime = now
+local menuFrame = Instance.new("Frame")
+menuFrame.Size = UDim2.new(0, 280, 0, 360)
+menuFrame.Position = UDim2.new(0, 150, 0, 20)
+menuFrame.BackgroundColor3 = MENU_BG
+menuFrame.BorderSizePixel = 1
+menuFrame.BorderColor3 = Color3.fromRGB(80, 80, 80)
+menuFrame.Visible = false
+menuFrame.Active = true
+menuFrame.Draggable = true
+menuFrame.Parent = screenGui
 
-        if clickCount >= 2 then
-            clickCount = 0
-            if player.Character then
-                task.spawn(function()
-                    recordReference(player.Character)
-                    notify("Hat rewrited", "", 2)
-                end)
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -30, 0, 28)
+titleLabel.Position = UDim2.new(0, 5, 0, 2)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Hat Recorder"
+titleLabel.Font = Enum.Font.SourceSansBold
+titleLabel.TextSize = 16
+titleLabel.TextColor3 = TEXT_COLOR
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = menuFrame
+
+local closeButton = Instance.new("TextButton")
+closeButton.Size = UDim2.new(0, 26, 0, 26)
+closeButton.Position = UDim2.new(1, -28, 0, 2)
+closeButton.Text = "X"
+closeButton.Font = Enum.Font.SourceSansBold
+closeButton.TextSize = 16
+closeButton.TextColor3 = TEXT_COLOR
+closeButton.BackgroundColor3 = Color3.fromRGB(120, 30, 30)
+closeButton.Parent = menuFrame
+
+local timeButton = Instance.new("TextButton")
+timeButton.Size = UDim2.new(1, -10, 0, 30)
+timeButton.Position = UDim2.new(0, 5, 0, 32)
+timeButton.Text = "Time: " .. tostring(getCurrentDelay())
+timeButton.Font = Enum.Font.SourceSansBold
+timeButton.TextSize = 14
+timeButton.TextColor3 = TEXT_COLOR
+timeButton.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+timeButton.Parent = menuFrame
+
+local timeClickCount = 0
+local timeLastClick = 0
+local awaitingInput = false
+
+timeButton.MouseButton1Click:Connect(function()
+    if awaitingInput then return end
+
+    local now = tick()
+    if now - timeLastClick < 0.6 then
+        timeClickCount = timeClickCount + 1
+    else
+        timeClickCount = 1
+    end
+    timeLastClick = now
+
+    if timeClickCount == 1 then
+        task.delay(0.35, function()
+            if timeClickCount ~= 1 then return end
+            timeClickCount = 0
+
+            if customDelay then
+                customDelay = nil
+                delayIndex = 1
+            else
+                delayIndex = delayIndex % #DELAY_PRESETS + 1
             end
+            timeButton.Text = "time: " .. tostring(getCurrentDelay())
+        end)
+    elseif timeClickCount >= 2 then
+        timeClickCount = 0
+        awaitingInput = true
+        timeButton.Text = "enter number..."
+
+        local textBox = Instance.new("TextBox")
+        textBox.Size = UDim2.new(1, 0, 1, 0)
+        textBox.Position = UDim2.new(0, 0, 0, 0)
+        textBox.Text = ""
+        textBox.PlaceholderText = "0.25"
+        textBox.Font = Enum.Font.SourceSansBold
+        textBox.TextSize = 14
+        textBox.TextColor3 = TEXT_COLOR
+        textBox.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+        textBox.BackgroundTransparency = 0
+        textBox.Parent = timeButton
+        textBox:CaptureFocus()
+
+        local finished = false
+        local function finish(apply)
+            if finished then return end
+            finished = true
+            awaitingInput = false
+            if apply then
+                local val = tonumber(textBox.Text)
+                if val and val > 0 then
+                    customDelay = val
+                end
+            end
+            textBox:Destroy()
+            timeButton.Text = "Time: " .. tostring(getCurrentDelay())
         end
+
+        textBox.FocusLost:Connect(function(enterPressed)
+            finish(enterPressed)
+        end)
+
+        task.delay(10, function()
+            if not finished then
+                finish(false)
+            end
+        end)
+    end
+end)
+
+local scrollFrame = Instance.new("ScrollingFrame")
+scrollFrame.Size = UDim2.new(1, -10, 1, -90)
+scrollFrame.Position = UDim2.new(0, 5, 0, 68)
+scrollFrame.BackgroundTransparency = 1
+scrollFrame.BorderSizePixel = 0
+scrollFrame.ScrollBarThickness = 6
+scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+scrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scrollFrame.ScrollingDirection = Enum.ScrollingDirection.Y
+scrollFrame.Parent = menuFrame
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 4)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = scrollFrame
+
+local function updateCanvas()
+    local contentHeight = listLayout.AbsoluteContentSize.Y
+    scrollFrame.CanvasSize = UDim2.new(0, 0, 0, contentHeight)
+end
+
+listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateCanvas)
+
+local function buildHatList(character)
+    for _, child in pairs(scrollFrame:GetChildren()) do
+        if child:IsA("Frame") or child:IsA("TextLabel") then
+            child:Destroy()
+        end
+    end
+
+    if not character or not character.Parent then return end
+
+    local hats = getCurrentHats(character)
+    local any = false
+
+    for name, _ in pairs(hats) do
+        any = true
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, -10, 0, 28)
+        row.BackgroundTransparency = 0.7
+        row.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+        row.Parent = scrollFrame
+
+        local check = Instance.new("TextButton")
+        check.Size = UDim2.new(0, 22, 0, 22)
+        check.Position = UDim2.new(0, 4, 0, 3)
+        check.Text = ""
+        check.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+        check.BorderColor3 = Color3.fromRGB(120, 120, 120)
+        check.BorderSizePixel = 1
+        check.Parent = row
+
+        local checkLabel = Instance.new("TextLabel")
+        checkLabel.Size = UDim2.new(1, -30, 1, 0)
+        checkLabel.Position = UDim2.new(0, 30, 0, 0)
+        checkLabel.BackgroundTransparency = 1
+        checkLabel.Text = name
+        checkLabel.Font = Enum.Font.SourceSans
+        checkLabel.TextSize = 14
+        checkLabel.TextColor3 = TEXT_COLOR
+        checkLabel.TextXAlignment = Enum.TextXAlignment.Left
+        checkLabel.Parent = row
+
+        local current = selectedHats[name]
+        if current == nil then current = true end
+        if current then
+            checkLabel.TextColor3 = Color3.fromRGB(120, 255, 120)
+            check.Text = "✓"
+        else
+            checkLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+            check.Text = ""
+        end
+
+        check.MouseButton1Click:Connect(function()
+            selectedHats[name] = not selectedHats[name]
+            local val = selectedHats[name]
+            if val then
+                checkLabel.TextColor3 = Color3.fromRGB(120, 255, 120)
+                check.Text = "✓"
+            else
+                checkLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+                check.Text = ""
+            end
+        end)
+    end
+
+    if not any then
+        local empty = Instance.new("TextLabel")
+        empty.Size = UDim2.new(1, -10, 0, 30)
+        empty.BackgroundTransparency = 1
+        empty.Text = "no accessories"
+        empty.Font = Enum.Font.SourceSans
+        empty.TextSize = 14
+        empty.TextColor3 = Color3.fromRGB(160, 160, 160)
+        empty.Parent = scrollFrame
+    end
+
+    task.defer(function()
+        local contentHeight = listLayout.AbsoluteContentSize.Y
+        scrollFrame.CanvasSize = UDim2.new(0, 0, 0, contentHeight)
     end)
 end
+
+local refreshButton = Instance.new("TextButton")
+refreshButton.Size = UDim2.new(1, -10, 0, 26)
+refreshButton.Position = UDim2.new(0, 5, 1, -32)
+refreshButton.Text = "Refresh list"
+refreshButton.Font = Enum.Font.SourceSansBold
+refreshButton.TextSize = 14
+refreshButton.TextColor3 = TEXT_COLOR
+refreshButton.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+refreshButton.Parent = menuFrame
+
+refreshButton.MouseButton1Click:Connect(function()
+    buildHatList(player.Character)
+end)
+
+menuButton.MouseButton1Click:Connect(function()
+    menuFrame.Visible = not menuFrame.Visible
+    if menuFrame.Visible then
+        buildHatList(player.Character)
+    end
+end)
+
+closeButton.MouseButton1Click:Connect(function()
+    menuFrame.Visible = false
+end)
+
+local rewriteButton = Instance.new("TextButton")
+rewriteButton.Size = UDim2.new(0, 120, 0, 36)
+rewriteButton.Position = UDim2.new(0, 20, 0, 62)
+rewriteButton.Text = "Rewrite"
+rewriteButton.Font = Enum.Font.SourceSansBold
+rewriteButton.TextSize = 16
+rewriteButton.TextColor3 = TEXT_COLOR
+rewriteButton.BackgroundColor3 = BUTTON_COLOR
+rewriteButton.Parent = screenGui
+
+local clickCount = 0
+local lastClickTime = 0
+
+rewriteButton.MouseButton1Click:Connect(function()
+    local now = tick()
+    if now - lastClickTime < 0.6 then
+        clickCount = clickCount + 1
+    else
+        clickCount = 1
+    end
+    lastClickTime = now
+
+    if clickCount >= 2 then
+        clickCount = 0
+        if player.Character then
+            task.spawn(function()
+                recordReference(player.Character)
+                notify("Hats rewritten", "", 2)
+            end)
+        end
+    end
+end)
 
 pcall(function()
     StarterGui:SetCore("SendNotification", {
@@ -151,9 +425,6 @@ pcall(function()
     })
 end)
 
-createButton()
-
--- Обработка текущего персонажа
 if player.Character then
     task.spawn(function()
         recordReference(player.Character)
