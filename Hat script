@@ -1,4 +1,5 @@
 --fe hat mesh remover for [up] just a baseplate
+
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
